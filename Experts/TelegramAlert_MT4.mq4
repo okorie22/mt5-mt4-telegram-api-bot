@@ -7,14 +7,12 @@
 #property link      "https://t.me/assetbaseTS"
 #property version   "3.00"
 #property strict
-
-#property strict
 #include <Telegram.mqh>
 
 
 //--- input parameters
-input string InpChannelName="@myPublicGroupName";//Channel Name
-input string InpToken="insert telegram bot API here";//Token
+input string InpChannelName="-1002563857196";//Channel Name
+input string InpToken="8207482320:AAFGPbeclzjvcu6Mx1UG7stsYHmOLHG0Sz8";//Token
 extern string mySigalname = "Enter my signal name";
 input string _template = ""; //TemplateName e.g ADX
 
@@ -38,6 +36,7 @@ double orderopenprice[];
 double orderlot[];
 double ordersl[];
 double ordertp[];
+long   ordermsgid[];
 bool   orderchanged           = false;
 bool   orderpartiallyclosed   = false;
 int    orderpartiallyclosedid = -1;
@@ -48,7 +47,171 @@ int    prev_ordersize         = 0;
 string local_symbolallow[];
 int    symbolallow_size = 0;
 
+//+------------------------------------------------------------------+
+//| Debug Functions                                                   |
+//+------------------------------------------------------------------+
+void TestWebRequestConnection()
+{
+   string result;
+   string url = "https://api.telegram.org/bot" + InpToken + "/getMe";
+   
+   Print("🔍 Testing WebRequest connection...");
+   Print("🔗 URL: ", url);
+   
+   char data[];
+   char result_array[];
+   int res = WebRequest("GET", url, NULL, 5000, data, result_array, result);
+   
+   Print("📊 WebRequest result code: ", res);
+   Print("📄 Response: ", result);
+   
+   if(res == 200)
+   {
+      Print("✅ WebRequest is working correctly!");
+   }
+   else if(res == -1)
+   {
+      Print("❌ WebRequest failed - Check if URL is allowed in MT4 settings");
+      Print("💡 Go to: Tools → Options → Expert Advisors");
+      Print("💡 Check 'Allow WebRequest for listed URL'");
+      Print("💡 Add: https://api.telegram.org");
+   }
+   else
+   {
+      Print("❌ WebRequest error: ", GetErrorDescription(res));
+   }
+}
 
+//+------------------------------------------------------------------+
+void TestTelegramConnection()
+{
+   Print("🔍 Testing Telegram bot connection...");
+   
+   bot.Token(InpToken);
+   int result = bot.GetMe();
+   
+   if(result == 0)
+   {
+      Print("✅ Bot connection successful!");
+      Print("🤖 Bot name: ", bot.Name());
+   }
+   else
+   {
+      Print("❌ Bot connection failed!");
+      Print("🔍 Error code: ", result);
+      Print("📝 Error description: ", GetErrorDescription(result));
+   }
+}
+
+//+------------------------------------------------------------------+
+long SendMessageWithDebug(const string channel, const string message, long reply_to=0)
+{
+   Print("📤 Attempting to send message...");
+   Print("📱 Channel ID: ", channel);
+   Print("💬 Message: ", message);
+   
+   int result;
+   if(reply_to>0)
+   {
+      Print("DEBUG ▸ about to call SendMessageReply [reply_to=", reply_to, "]");
+      result = bot.SendMessageReply(channel, message, reply_to);
+   }
+   else
+   {
+      Print("DEBUG ▸ about to call SendMessage (no reply)");
+      result = bot.SendMessage(channel, message);
+   }
+
+   Print("📊 SendMessage result: ", result);
+
+   long msg_id = bot.LastMessageId();
+   if(result == 0)
+   {
+      Print("✅ Message sent successfully! New msg id:", msg_id);
+      return msg_id;
+   }
+   else
+   {
+      Print("❌ SendMessage failed!");
+      Print("🔍 Error code: ", result);
+      Print("📝 Error description: ", GetErrorDescription(result));
+      
+      // Specific error handling
+      if(result == ERR_HTTP_ERROR_FIRST + 400)
+      {
+         Print("💡 400 Bad Request - This might be a WebRequest issue");
+         Print("💡 Check MT4 WebRequest settings");
+      }
+      else if(result == ERR_HTTP_ERROR_FIRST + 403)
+      {
+         Print("💡 403 Forbidden - Bot permissions issue");
+      }
+      else if(result == ERR_HTTP_ERROR_FIRST + 401)
+      {
+         Print("🔑 401 Unauthorized - Check bot token");
+      }
+      else if(result == -1)
+      {
+         Print("💡 -1 Error - WebRequest not allowed");
+         Print("💡 Enable WebRequest in MT4 settings");
+      }
+      
+      return result;
+   }
+}
+
+//+------------------------------------------------------------------+
+void TestChatID()
+{
+   Print("🔍 Testing chat ID: ", InpChannelName);
+   
+   // Test with a simple message
+   string testMsg = "🔔 MT4 Connection Test - " + TimeToString(TimeCurrent());
+   SendMessageWithDebug(InpChannelName, testMsg);
+}
+
+//+------------------------------------------------------------------+
+void GetCorrectChatID()
+{
+   Print("🔍 ===== CHAT ID VERIFICATION =====");
+   
+   // Test different chat ID formats
+   string testIds[4];
+   testIds[0] = InpChannelName;                    // Current ID: -1002618103578
+   testIds[1] = StringSubstr(InpChannelName, 1);   // Remove minus: 1002618103578
+   testIds[2] = "-" + StringSubstr(InpChannelName, 1); // Ensure minus: -1002618103578
+   testIds[3] = "@your_channel_name";               // Try with @ symbol (replace with your actual channel name)
+   
+   string testMsg = "🔍 Chat ID Test - " + TimeToString(TimeCurrent());
+   
+   for(int i = 0; i < 4; i++)
+   {
+      if(testIds[i] == "@your_channel_name")
+         continue; // Skip placeholder
+         
+      Print("🔍 Testing chat ID format ", i+1, ": ", testIds[i]);
+      int result = bot.SendMessage(testIds[i], testMsg);
+      
+      if(result == 0)
+      {
+         Print("✅ SUCCESS! Chat ID format ", i+1, " works: ", testIds[i]);
+         Print("💡 Use this chat ID in your EA configuration");
+         return;
+      }
+      else
+      {
+         Print("❌ Chat ID format ", i+1, " failed: ", testIds[i]);
+         Print("🔍 Error: ", GetErrorDescription(result));
+      }
+   }
+   
+   Print("❌ All chat ID formats failed!");
+   Print("💡 Manual verification needed:");
+   Print("1. Add bot to group as admin");
+   Print("2. Send a message to the group");
+   Print("3. Check: https://api.telegram.org/bot", InpToken, "/getUpdates");
+   Print("4. Look for 'chat' -> 'id' in the response");
+}
 
 //+------------------------------------------------------------------+
 //|                                                                  |
@@ -90,6 +253,14 @@ void start()
       Alert("Error: The property is fail, please check and try again.");
       return;
      }
+
+   // Run debug tests first
+   Print("🔍 ===== TELEGRAM DEBUG TESTS =====");
+   TestWebRequestConnection();
+   TestTelegramConnection();
+   TestChatID();
+   GetCorrectChatID();
+   Print("🔍 ===== END DEBUG TESTS =====");
 
    StartTelegramServer();
 
@@ -200,6 +371,7 @@ void StopTelegramServer()
    ArrayFree(orderlot);
    ArrayFree(ordersl);
    ArrayFree(ordertp);
+   ArrayFree(ordermsgid);
    ArrayFree(local_symbolallow);
 
 
@@ -225,6 +397,7 @@ void GetCurrentOrdersOnStart()
       ArrayResize(orderlot, ordersize);
       ArrayResize(ordersl, ordersize);
       ArrayResize(ordertp, ordersize);
+      ArrayResize(ordermsgid, ordersize);
      }
 
    prev_ordersize = ordersize;
@@ -242,6 +415,7 @@ void GetCurrentOrdersOnStart()
       orderlot[orderindex]       = OrderLots();
       ordersl[orderindex]        = OrderStopLoss();
       ordertp[orderindex]        = OrderTakeProfit();
+//      ordermsgid[orderindex]     = 0;
      }
   }
 
@@ -287,6 +461,7 @@ void UpdateCurrentOrdersOnTicket()
       ArrayResize(orderlot, ordersize);
       ArrayResize(ordersl, ordersize);
       ArrayResize(ordertp, ordersize);
+      ArrayResize(ordermsgid, ordersize);
      }
 
    int orderindex = 0;
@@ -302,6 +477,7 @@ void UpdateCurrentOrdersOnTicket()
       orderlot[orderindex]       = OrderLots();
       ordersl[orderindex]        = OrderStopLoss();
       ordertp[orderindex]        = OrderTakeProfit();
+//      ordermsgid[orderindex]     = 0;
      }
 
 // Changed the old orders count as current orders count
@@ -314,6 +490,11 @@ void UpdateCurrentOrdersOnTicket()
 int PushOrderOpen()
   {
    int changed    = 0;
+
+   // ensure message id array size matches current orders
+   if(ArraySize(ordermsgid) < ordersize)
+      ArrayResize(ordermsgid, ordersize);
+
    int orderindex = 0;
    string message="";
    for(orderindex=0; orderindex<ordersize; orderindex++)
@@ -348,7 +529,7 @@ int PushOrderOpen()
                                  
                                  }
 
-         PushToSubscriber(OrderSymbol(),message);
+         ordermsgid[orderindex] = PushToSubscriber(OrderSymbol(), message);
 
          changed ++;
         }
@@ -383,8 +564,8 @@ int PushOrderClosed()
          message =StringFormat("Name: %s\nSymbol: %s\nType: %s\nAction: %s\nPrice: %s\nTime: %s\nLots: %s\nTakeProfit: %s\nStopLoss: %s",mySigalname,
                                OrderSymbol(),TypeMnem(OrderType()),"CLOSED",
                                DoubleToString(OrderClosePrice(),MarketInfo(OrderSymbol(),MODE_DIGITS)),
-                               TimeToString(OrderCloseTime()),DoubleToString(OrderLots(), 2),DoubleToString(OrderTakeProfit(), MarketInfo(OrderSymbol(),MODE_DIGITS)),DoubleToString(OrderStopLoss(), MarketInfo(OrderSymbol(),MODE_DIGITS)));
-         PushToSubscriber(OrderSymbol(),message);
+                               TimeToString(OrderCloseTime()),DoubleToString(OrderLots(), 2),DoubleToString(OrderTakeProfit(), MarketInfo(OrderSymbol(),MODE_DIGITS)),                     DoubleToString(OrderStopLoss(), MarketInfo(OrderSymbol(),MODE_DIGITS)));
+         PushToSubscriber(OrderSymbol(), message, ordermsgid[orderindex]);
 
          changed ++;
         }
@@ -447,18 +628,18 @@ int PushOrderModify()
             Print("Partially Closed:", OrderSymbol(), ", Size:", ArraySize(orderids), ", OrderId:", OrderTicket(), ", Before OrderId: ", orderpartiallyclosedid);
             message =StringFormat("Name: %s\nSymbol: %s\nType: %s\nAction: %s\nPrice: %s\nTime: %s\nLots: %s\nTakeProfit: %s\nStopLoss: %s",mySigalname,
                                   OrderSymbol(),TypeMnem(OrderType()),"Partially Closed",
-                                  DoubleToString(OrderOpenPrice(),MarketInfo(OrderSymbol(),MODE_DIGITS)),
-                                  TimeToString(TimeCurrent()),DoubleToString(OrderLots(), 2),DoubleToString(OrderTakeProfit(), MarketInfo(OrderSymbol(),MODE_DIGITS)),DoubleToString(OrderStopLoss(), MarketInfo(OrderSymbol(),MODE_DIGITS)));
-            PushToSubscriber(OrderSymbol(),message);
+                                  DoubleToString(OrderOpenPrice(),(int)MarketInfo(OrderSymbol(),MODE_DIGITS)),
+                                  TimeToString(TimeCurrent()),DoubleToString(OrderLots(), 2),DoubleToString(OrderTakeProfit(), (int)MarketInfo(OrderSymbol(),MODE_DIGITS)),DoubleToString(OrderStopLoss(), (int)MarketInfo(OrderSymbol(),MODE_DIGITS)));
+            PushToSubscriber(OrderSymbol(), message, ordermsgid[orderindex]);
            }
          else
            {
             Print("Order Modify:", OrderSymbol(), ", Size:", ArraySize(orderids), ", OrderId:", OrderTicket());
             message =StringFormat("Name: %s\nSymbol: %s\nType: %s\nAction: %s\nPrice: %s\nTime: %s\nLots: %s\nTakeProfit: %s\nStopLoss: %s",mySigalname,
                                   OrderSymbol(),TypeMnem(OrderType()),"Order Modified",
-                                  DoubleToString(OrderOpenPrice(),MarketInfo(OrderSymbol(),MODE_DIGITS)),
-                                  TimeToString(TimeCurrent()),DoubleToString(OrderLots(), 2),DoubleToString(OrderTakeProfit(), MarketInfo(OrderSymbol(),MODE_DIGITS)),DoubleToString(OrderStopLoss(), MarketInfo(OrderSymbol(),MODE_DIGITS)));
-            PushToSubscriber(OrderSymbol(),message);
+                                  DoubleToString(OrderOpenPrice(),(int)MarketInfo(OrderSymbol(),MODE_DIGITS)),
+                                  TimeToString(TimeCurrent()),DoubleToString(OrderLots(), 2),DoubleToString(OrderTakeProfit(), (int)MarketInfo(OrderSymbol(),MODE_DIGITS)),DoubleToString(OrderStopLoss(), (int)MarketInfo(OrderSymbol(),MODE_DIGITS)));
+            PushToSubscriber(OrderSymbol(), message, ordermsgid[orderindex]);
            }
 
          changed ++;
@@ -471,37 +652,39 @@ int PushOrderModify()
 //+------------------------------------------------------------------+
 //| Push the message                                                  |
 //+------------------------------------------------------------------+
-void PushToSubscriber(const string symbl,const string message)
+long PushToSubscriber(const string symbl,const string message,long reply_to_id=0)
   {
    if(message == "")
-      return ;
+      return 0;
 
    if(MobileNotification)
-     {
       SendNotification(message);
-     }
-   if(EmailNotification)
-     {
-      SendMail("Order Notification",message);
-     }
-   if(AlertonTelegram)
-     {
-    //  bot.SendMessage(InpChannelName,message);
-     }
-     
-      if(SendScreenShot)
-     {
-      if(StringFind(symbl,"null") != -1)
-    return ;
-      sendSnapShots(symbl,ScreenShotTimeFrame,message);
-     }
-     
-      if(SendScreenShot == false)
-     {
-     bot.SendMessage(InpChannelName,message);
-     }
-     
 
+   if(EmailNotification)
+      SendMail("Order Notification", message);
+
+   long msg_id = 0;
+
+   if(AlertonTelegram)
+   {
+      if(SendScreenShot)
+      {
+         // If screenshots are enabled, send them with caption (message)
+         if(StringFind(symbl, "null") != -1)
+            return 0;
+         sendSnapShots(symbl, ScreenShotTimeFrame, message);
+         msg_id = bot.LastMessageId();
+      }
+      else
+      {
+         if(reply_to_id > 0)
+            msg_id = SendMessageWithDebug(InpChannelName, message, reply_to_id);
+         else
+            msg_id = SendMessageWithDebug(InpChannelName, message);
+      }
+   }
+
+   return msg_id;
 
   }
 
